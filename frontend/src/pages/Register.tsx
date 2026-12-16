@@ -49,7 +49,7 @@ export default function Register() {
       <div className="absolute top-4 left-4 z-20">
         <button
           onClick={() => navigate('/')}
-          className="flex items-center gap-2 px-3 py-1.5 bg-neutral-900/60 border border-border hover:bg-neutral-800 text-muted-foreground hover:text-foreground rounded-lg text-sm font-medium transition-all group backdrop-blur-sm"
+          className="flex items-center gap-2 px-3 py-1.5 bg-card border border-border hover:bg-muted text-muted-foreground hover:text-foreground rounded-md text-sm font-medium transition-colors group"
         >
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           {t.common.language === 'Language' ? 'Back' : 'Geri'}
@@ -67,7 +67,7 @@ export default function Register() {
             <Ticket className="w-8 h-8 text-primary" />
           </div>
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold text-foreground">
+        <h2 className="mt-6 text-center text-3xl font-semibold tracking-tight text-foreground">
           {t.register.title}
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">

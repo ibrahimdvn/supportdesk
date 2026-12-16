@@ -9,13 +9,15 @@ A modern, enterprise-grade, full-stack Support Ticket System designed for intern
 ### 1. High-Fidelity Pre-Login Welcome Portal
 - **Rich Dark-Mode Visual Aesthetics:** Styled with sleek gradients, glassmorphism panel backdrops, custom biotech and micro-animations.
 - **Real-Time SLA & KPI Indicators:** Displays SLA Adherence metrics (e.g. 99.9%), response latency times (<15 Min), collaborative triage distributions, and active system health.
-- **Multi-Role Entry Desks:** Split-desks tailored for Employees/Clients and Support Agents/Administrators.
+- **Role-Based Entry:** Separate portals for employees and administrators.
 
-### 2. Dynamic RBAC with Individual User Overrides
-- **Dual-Pane Permissions Dashboard:** 
-  - **Static Role Defaults:** A transparent summary card of permissions mapped out for Admins, Agents, and Employees.
-  - **Granular Custom Overrides:** A list allowing administrators to search users, modify their active roles, and toggle 8 distinct permission switches (e.g. status change, comment deletion) saving overrides instantly into the browser environment.
-- **Client-Side Permission Enforcement:** If an Employee or Support Agent is granted a custom override to update a ticket's status, the dropdown dynamically unlocks for them in real time on the Ticket Detail page!
+### 2. Role-Based Access with Individual Permissions
+- The application has two roles: Employee and Admin.
+- Administrators can grant or revoke ticket creation, viewing all tickets, changing status or priority, and assigning tickets.
+- Permissions are stored in the database and enforced by the API. Administrators retain all permissions.
+- Without permission to view all tickets, users can see tickets they created or that are assigned to them.
+- Permission changes apply to subsequent API requests. Refresh or navigate to another page to update the visible controls.
+- Deleting a user permanently deletes their created tickets and related comments, as well as their comments on other tickets. Their assignments on remaining tickets are cleared.
 
 ### 3. Fully Bilingual Localization (TR / EN)
 - **Global Translation Engine:** Leverages a lightweight, highly-optimized Zustand-driven language store with complete support for Turkish and English.
@@ -45,7 +47,7 @@ A modern, enterprise-grade, full-stack Support Ticket System designed for intern
 ### Backend (Server-side)
 - **Runtime:** ASP.NET Core Web API 10.0
 - **Database ORM:** Entity Framework Core
-- **Database Engine:** PostgreSQL
+- **Database Engine:** SQLite
 - **Security:** JWT (JSON Web Tokens) Bearer Auth, BCrypt password hashing
 - **Deployment:** Docker & Docker Compose
 
@@ -80,31 +82,24 @@ graph TD
 ### Prerequisites
 - .NET 10.0 SDK
 - Node.js 20+
-- PostgreSQL Server instance (or Docker Desktop)
 
-### 1. Database Setup
-1. Ensure your PostgreSQL server is active.
-2. Configure the database connection string in `backend/appsettings.json`.
-3. Apply migration scripts to build the schemas:
-   ```bash
-   cd backend
-   dotnet ef database update
-   ```
-
-### 2. Backend Bootup
+### 1. Backend Bootup
 ```bash
 cd backend
 dotnet run
 ```
-*API Swagger documentation will instantly boot up at: `http://localhost:5128/swagger`*
+The API applies SQLite migrations on startup. The database path is configured in `backend/appsettings.json`.
 
-### 3. Frontend Bootup
+### 2. Frontend Bootup
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 *The React app will instantly boot up at: `http://localhost:5173/`*
+
+### Permission integration test
+After building the backend, run `node --test backend/tests/ticket-permissions.test.cjs` from the project root. The test starts an isolated API with a temporary SQLite database.
 
 ---
 

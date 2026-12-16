@@ -46,29 +46,29 @@ export default function Dashboard() {
       title: t.dashboard.statTotal,
       value: stats?.totalTickets || 0,
       icon: Ticket,
-      color: 'text-blue-500',
-      bgColor: 'bg-blue-500/10'
+      color: 'text-primary',
+      bgColor: 'bg-primary/10'
     },
     {
       title: t.dashboard.statOpen,
       value: stats?.openTickets || 0,
       icon: CircleDashed,
-      color: 'text-yellow-500',
-      bgColor: 'bg-yellow-500/10'
+      color: 'text-primary',
+      bgColor: 'bg-primary/10'
     },
     {
       title: t.dashboard.statResolved,
       value: stats?.resolvedTickets || 0,
       icon: CheckCircle2,
-      color: 'text-green-500',
-      bgColor: 'bg-green-500/10'
+      color: 'text-primary',
+      bgColor: 'bg-primary/10'
     },
     {
       title: t.dashboard.statUsers,
       value: stats?.totalUsers || 0,
       icon: Users,
-      color: 'text-purple-500',
-      bgColor: 'bg-purple-500/10'
+      color: 'text-primary',
+      bgColor: 'bg-primary/10'
     }
   ];
 

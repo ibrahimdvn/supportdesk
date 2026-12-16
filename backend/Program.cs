@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -56,6 +57,23 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = jwtSettings["Audience"],
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey))
     };
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var userId = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var role = context.Principal?.FindFirstValue(ClaimTypes.Role);
+            if (!int.TryParse(userId, out var id))
+            {
+                context.Fail("Invalid account identifier.");
+                return;
+            }
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null || user.Role.ToString() != role)
+                context.Fail("The account or its role has changed. Please sign in again.");
+        }
+    };
 });
 
 // OpenAPI
@@ -68,13 +86,6 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SupportTicketSystem.API.Data.AppDbContext>();
     db.Database.Migrate();
-
-    var testUsers = db.Users.Where(u => u.Email.ToLower().Contains("test") || u.Name.ToLower().Contains("test")).ToList();
-    if (testUsers.Any()) 
-    { 
-        db.Users.RemoveRange(testUsers); 
-        db.SaveChanges(); 
-    }
 
     // Seed exactly one admin user if none exists in the database
     var hasAdmin = db.Users.Any(u => u.Role == SupportTicketSystem.API.Models.Role.Admin);

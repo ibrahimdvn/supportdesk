@@ -6,6 +6,7 @@ import { Send, ArrowLeft, Clock, User as UserIcon, Tag, Trash2, AlertTriangle } 
 import { useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import api from '../lib/axios';
+import { useTicketPermissions } from '../lib/permissions';
 
 interface Comment {
   id: number;
@@ -35,6 +36,7 @@ export default function TicketDetail() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { t } = useLanguageStore();
+  const permissions = useTicketPermissions();
   
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -43,22 +45,20 @@ export default function TicketDetail() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  
-  const hasStatusPermission = (() => {
-    if (!user) return false;
-    const savedOverrides = localStorage.getItem(`supportdesk_overrides_${user.id}`);
-    if (savedOverrides) {
-      try {
-        const overrides = JSON.parse(savedOverrides);
-        if (overrides['change_status'] !== undefined) {
-          return overrides['change_status'] as boolean;
-        }
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return user.role === 'Admin' || user.role === 'SupportAgent';
-  })();
+  const [users, setUsers] = useState<{ id: number; name: string }[] | null>(null);
+  const [usersError, setUsersError] = useState(false);
+  const [usersRetry, setUsersRetry] = useState(0);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  useEffect(() => {
+    if (!permissions.assign_agent) return;
+    let active = true;
+    setUsersError(false);
+    api.get<{ id: number; name: string }[]>('/users')
+      .then(response => { if (active) setUsers(response.data); })
+      .catch(() => { if (active) setUsersError(true); });
+    return () => { active = false; };
+  }, [permissions.assign_agent, usersRetry]);
 
   useEffect(() => {
     const fetchTicketAndComments = async () => {
@@ -80,13 +80,16 @@ export default function TicketDetail() {
     if (id) fetchTicketAndComments();
   }, [id, navigate, t.common.error]);
 
-  const handleStatusChange = async (newStatus: string) => {
+  const handleTicketChange = async (field: 'status' | 'priority' | 'assignedToId', value: string | number | null) => {
+    setIsUpdating(true);
     try {
-      await api.put(`/tickets/${id}`, { status: newStatus });
-      setTicket(prev => prev ? { ...prev, status: newStatus } : null);
+      const response = await api.put<TicketDetail>(`/tickets/${id}`, { [field]: value });
+      setTicket(response.data);
       toast.success(t.common.success);
     } catch {
       toast.error(t.common.error);
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -148,7 +151,7 @@ export default function TicketDetail() {
     switch(priority) {
       case 'Critical': return 'text-red-500 bg-red-500/10 border-red-500/20';
       case 'High': return 'text-orange-500 bg-orange-500/10 border-orange-500/20';
-      case 'Medium': return 'text-yellow-500 bg-yellow-500/10 border-yellow-500/20';
+      case 'Medium': return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
       case 'Low': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
       default: return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
     }
@@ -157,7 +160,7 @@ export default function TicketDetail() {
   const getStatusColor = (status: string) => {
     switch(status) {
       case 'Open': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
-      case 'InProgress': return 'text-yellow-500 bg-yellow-500/10 border-yellow-500/20';
+      case 'InProgress': return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
       case 'Resolved': return 'text-green-500 bg-green-500/10 border-green-500/20';
       case 'Closed': return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
       default: return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
@@ -230,7 +233,7 @@ export default function TicketDetail() {
                         <span className="font-medium text-sm">
                           {comment.user.name}{' '}
                           <span className="text-xs text-muted-foreground ml-2 px-2 py-0.5 rounded-full bg-background/50 border border-border">
-                            {comment.user.role === 'Admin' ? t.admin.roleAdmin : comment.user.role === 'SupportAgent' ? t.admin.roleAgent : t.admin.roleEmployee}
+                            {comment.user.role === 'Admin' ? t.admin.roleAdmin : t.admin.roleEmployee}
                           </span>
                         </span>
                         <span className="text-xs text-muted-foreground">
@@ -281,10 +284,11 @@ export default function TicketDetail() {
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1 block">{t.common.status}</label>
-                {hasStatusPermission ? (
+                {permissions.change_status ? (
                   <select
                     value={ticket.status}
-                    onChange={(e) => handleStatusChange(e.target.value)}
+                    onChange={(e) => handleTicketChange('status', e.target.value)}
+                    disabled={isUpdating}
                     className={`w-full px-3 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-primary transition-all text-sm font-medium ${getStatusColor(ticket.status)}`}
                   >
                     <option value="Open">{t.tickets.statusOpen}</option>
@@ -301,9 +305,23 @@ export default function TicketDetail() {
 
               <div>
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1 block">{t.common.priority}</label>
-                <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium border ${getPriorityColor(ticket.priority)}`}>
-                  {getPriorityLabel(ticket.priority)}
-                </span>
+                {permissions.change_priority ? (
+                  <select
+                    value={ticket.priority}
+                    onChange={(e) => handleTicketChange('priority', e.target.value)}
+                    disabled={isUpdating}
+                    className={`w-full px-3 py-2 rounded-lg border text-sm font-medium ${getPriorityColor(ticket.priority)}`}
+                  >
+                    <option value="Low">{t.tickets.priorityLow}</option>
+                    <option value="Medium">{t.tickets.priorityMedium}</option>
+                    <option value="High">{t.tickets.priorityHigh}</option>
+                    <option value="Critical">{t.tickets.priorityCritical}</option>
+                  </select>
+                ) : (
+                  <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium border ${getPriorityColor(ticket.priority)}`}>
+                    {getPriorityLabel(ticket.priority)}
+                  </span>
+                )}
               </div>
 
               <div className="pt-4 border-t border-border flex items-center gap-3">
@@ -326,9 +344,24 @@ export default function TicketDetail() {
                 <UserIcon className="w-4 h-4 text-primary" />
                 <div className="flex flex-col">
                   <span className="text-xs text-muted-foreground">{t.common.assignedTo}</span>
-                  <span className="text-sm font-medium">
-                    {ticket.assignedTo?.name || t.common.unassigned}
-                  </span>
+                  {permissions.assign_agent && users ? (
+                    <select
+                      aria-label={t.common.assignedTo}
+                      value={ticket.assignedTo?.id ?? ''}
+                      onChange={(e) => handleTicketChange('assignedToId', e.target.value ? Number(e.target.value) : null)}
+                      disabled={isUpdating}
+                      className="bg-card border border-border rounded-lg px-2 py-1 text-sm"
+                    >
+                      <option value="">{t.common.unassigned}</option>
+                      {users.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+                    </select>
+                  ) : usersError ? (
+                    <button onClick={() => setUsersRetry(value => value + 1)} className="text-sm text-primary hover:underline">
+                      {t.common.error}. {t.common.retry}
+                    </button>
+                  ) : (
+                    <span className="text-sm font-medium">{ticket.assignedTo?.name || t.common.unassigned}</span>
+                  )}
                 </div>
               </div>
 

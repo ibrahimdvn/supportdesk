@@ -49,8 +49,15 @@ public class TicketsController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<TicketResponseDto>> CreateTicket(CreateTicketDto createDto)
     {
-        var ticket = await _ticketService.CreateTicketAsync(createDto, GetUserId());
-        return CreatedAtAction(nameof(GetTicket), new { id = ticket.Id }, ticket);
+        try
+        {
+            var ticket = await _ticketService.CreateTicketAsync(createDto, GetUserId());
+            return CreatedAtAction(nameof(GetTicket), new { id = ticket.Id }, ticket);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
     }
 
     [HttpPut("{id}")]
@@ -68,6 +75,10 @@ public class TicketsController : ControllerBase
         catch (UnauthorizedAccessException)
         {
             return Forbid();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
         }
     }
 
@@ -107,6 +118,10 @@ public class TicketsController : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
     }
 

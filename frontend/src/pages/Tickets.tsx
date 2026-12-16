@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { Search, Filter } from 'lucide-react';
+import { toast } from 'react-hot-toast';
 import { useLanguageStore } from '../store/useLanguageStore';
 import api from '../lib/axios';
 
@@ -13,6 +14,7 @@ interface User {
 interface Ticket {
   id: number;
   title: string;
+  description: string;
   status: string;
   priority: string;
   category: string;
@@ -35,17 +37,21 @@ export default function Tickets() {
         setTickets(response.data);
       } catch (error) {
         console.error('Failed to fetch tickets', error);
+        toast.error(t.common.error);
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchTickets();
-  }, []);
+  }, [t.common.error]);
 
   const filteredTickets = tickets.filter(t => {
-    const matchesSearch = t.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          t.id.toString().includes(searchTerm);
+    const search = searchTerm.trim().toLowerCase();
+    const number = search.replace(/^#/, '');
+    const matchesSearch = /^\d+$/.test(number)
+      ? t.id.toString() === number
+      : t.title.toLowerCase().includes(search) || t.description.toLowerCase().includes(search);
     const matchesStatus = statusFilter === 'All' || t.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -74,7 +80,7 @@ export default function Tickets() {
     switch(priority) {
       case 'Critical': return 'text-red-500 bg-red-500/10 border-red-500/20';
       case 'High': return 'text-orange-500 bg-orange-500/10 border-orange-500/20';
-      case 'Medium': return 'text-yellow-500 bg-yellow-500/10 border-yellow-500/20';
+      case 'Medium': return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
       case 'Low': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
       default: return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
     }
@@ -83,7 +89,7 @@ export default function Tickets() {
   const getStatusColor = (status: string) => {
     switch(status) {
       case 'Open': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
-      case 'InProgress': return 'text-yellow-500 bg-yellow-500/10 border-yellow-500/20';
+      case 'InProgress': return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
       case 'Resolved': return 'text-green-500 bg-green-500/10 border-green-500/20';
       case 'Closed': return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
       default: return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
@@ -142,7 +148,7 @@ export default function Tickets() {
               ) : filteredTickets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-8 text-center text-muted-foreground">
-                    {t.dashboard.noTickets}
+                    {searchTerm || statusFilter !== 'All' ? t.tickets.noResults : t.dashboard.noTickets}
                   </td>
                 </tr>
               ) : (

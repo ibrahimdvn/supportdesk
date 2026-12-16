@@ -1,13 +1,29 @@
+import { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Ticket, LogOut, PlusCircle, Users } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import LanguageSelector from '../common/LanguageSelector';
+import api from '../../lib/axios';
+import type { TicketPermissions } from '../../lib/permissions';
 
 export default function DashboardLayout() {
   const { user, logout } = useAuthStore();
   const { t } = useLanguageStore();
   const location = useLocation();
+  const [permissions, setPermissions] = useState<TicketPermissions | null>(null);
+  const [permissionsError, setPermissionsError] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setPermissions(null);
+    setPermissionsError(false);
+    api.get<TicketPermissions>('/users/me/permissions')
+      .then(response => { if (active) setPermissions(response.data); })
+      .catch(() => { if (active) setPermissionsError(true); });
+    return () => { active = false; };
+  }, [location.pathname, retry]);
 
   const navItems = [
     { name: t.common.welcome, path: '/dashboard', icon: LayoutDashboard },
@@ -18,7 +34,7 @@ export default function DashboardLayout() {
   return (
     <div className="min-h-screen bg-background flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-card border-r border-border flex flex-col">
+      <aside className="w-full md:w-64 bg-card border-b md:border-b-0 md:border-r border-border flex flex-col md:min-h-screen">
         <div className="p-6 border-b border-border">
           <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
             <Ticket className="w-6 h-6 text-primary" />
@@ -55,7 +71,7 @@ export default function DashboardLayout() {
             <div className="flex flex-col">
               <span className="text-sm font-medium leading-none mb-1">{user?.name}</span>
               <span className="text-xs text-muted-foreground leading-none">
-                {user?.role === 'Admin' ? t.admin.roleAdmin : user?.role === 'SupportAgent' ? t.admin.roleAgent : t.admin.roleEmployee}
+                {user?.role === 'Admin' ? t.admin.roleAdmin : t.admin.roleEmployee}
               </span>
             </div>
           </div>
@@ -71,8 +87,8 @@ export default function DashboardLayout() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden">
-        <header className="h-16 border-b border-border bg-card/50 backdrop-blur-sm flex items-center justify-between px-6 shrink-0">
+      <main className="flex-1 min-w-0 flex flex-col md:h-screen md:overflow-hidden">
+        <header className="min-h-16 border-b border-border bg-card flex flex-wrap gap-3 items-center justify-between px-6 py-3 shrink-0">
           <h2 className="text-lg font-semibold capitalize">
             {location.pathname.includes('/tickets/new') ? t.tickets.createTitle : 
              location.pathname.includes('/tickets') ? t.admin.tabTickets : 
@@ -81,18 +97,27 @@ export default function DashboardLayout() {
           </h2>
           <div className="flex items-center gap-4">
             <LanguageSelector />
-            <Link 
-              to="/tickets/new"
-              className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
-            >
-              <PlusCircle className="w-4 h-4" />
-              {t.common.newTicket}
-            </Link>
+            {permissions?.create_ticket && (
+              <Link
+                to="/tickets/new"
+                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+              >
+                <PlusCircle className="w-4 h-4" />
+                {t.common.newTicket}
+              </Link>
+            )}
           </div>
         </header>
         
         <div className="flex-1 overflow-auto p-6">
-          <Outlet />
+          {permissions ? <Outlet context={permissions} /> : permissionsError ? (
+            <div role="alert" className="text-sm text-muted-foreground">
+              <p>{t.common.permissionsLoadError}</p>
+              <button onClick={() => setRetry(value => value + 1)} className="mt-3 text-primary hover:underline">
+                {t.common.retry}
+              </button>
+            </div>
+          ) : <p className="text-sm text-muted-foreground">{t.common.loading}</p>}
         </div>
       </main>
     </div>

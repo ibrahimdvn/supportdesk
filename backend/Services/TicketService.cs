@@ -14,6 +14,13 @@ public class TicketService : ITicketService
         _context = context;
     }
 
+    private async Task<(User User, Dictionary<string, bool> Permissions)> GetAccessAsync(int userId)
+    {
+        var user = await _context.Users.FindAsync(userId)
+            ?? throw new UnauthorizedAccessException("Account not found");
+        return (user, TicketPermissions.GetEffective(user));
+    }
+
     public async Task<IEnumerable<TicketResponseDto>> GetAllTicketsAsync(int userId, string role, string? status = null)
     {
         var query = _context.Tickets
@@ -21,14 +28,9 @@ public class TicketService : ITicketService
             .Include(t => t.AssignedTo)
             .AsQueryable();
 
-        if (role == Role.Employee.ToString())
-        {
-            query = query.Where(t => t.CreatedById == userId);
-        }
-        else if (role == Role.SupportAgent.ToString())
-        {
-            query = query.Where(t => t.AssignedToId == userId || t.AssignedToId == null);
-        }
+        var (_, permissions) = await GetAccessAsync(userId);
+        if (!permissions[TicketPermissions.ViewAll])
+            query = query.Where(t => t.CreatedById == userId || t.AssignedToId == userId);
 
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<TicketStatus>(status, true, out var ticketStatus))
         {
@@ -49,7 +51,8 @@ public class TicketService : ITicketService
         if (ticket == null)
             throw new KeyNotFoundException("Ticket not found");
 
-        if (role == Role.Employee.ToString() && ticket.CreatedById != userId)
+        var (user, permissions) = await GetAccessAsync(userId);
+        if (!TicketPermissions.CanView(ticket, user, permissions))
             throw new UnauthorizedAccessException("You don't have access to this ticket");
 
         return MapToResponseDto(ticket);
@@ -57,6 +60,10 @@ public class TicketService : ITicketService
 
     public async Task<TicketResponseDto> CreateTicketAsync(CreateTicketDto createDto, int userId)
     {
+        var (_, permissions) = await GetAccessAsync(userId);
+        if (!permissions[TicketPermissions.Create])
+            throw new UnauthorizedAccessException("You do not have permission to create tickets");
+
         var ticket = new Ticket
         {
             Title = createDto.Title,
@@ -87,18 +94,36 @@ public class TicketService : ITicketService
         if (ticket == null)
             throw new KeyNotFoundException("Ticket not found");
 
-        if (role == Role.Employee.ToString() && ticket.CreatedById != userId)
-            throw new UnauthorizedAccessException("You can only update your own tickets");
+        var (user, permissions) = await GetAccessAsync(userId);
+        if (!TicketPermissions.CanView(ticket, user, permissions))
+            throw new UnauthorizedAccessException("You do not have access to this ticket");
+
+        if ((updateDto.Status.HasValue && !permissions[TicketPermissions.ChangeStatus]) ||
+            (updateDto.Priority.HasValue && !permissions[TicketPermissions.ChangePriority]) ||
+            (updateDto.AssignedToIdSpecified && !permissions[TicketPermissions.Assign]) ||
+            ((updateDto.Title != null || updateDto.Description != null || updateDto.Category != null)
+                && user.Role != Role.Admin && ticket.CreatedById != userId))
+            throw new UnauthorizedAccessException("You do not have permission to update these fields");
+
+        if ((updateDto.Status.HasValue && !Enum.IsDefined(updateDto.Status.Value)) ||
+            (updateDto.Priority.HasValue && !Enum.IsDefined(updateDto.Priority.Value)))
+            throw new ArgumentException("Invalid ticket status or priority");
+
+        if (updateDto.AssignedToId.HasValue &&
+            !await _context.Users.AnyAsync(u => u.Id == updateDto.AssignedToId.Value))
+            throw new ArgumentException("Assigned user not found");
 
         if (updateDto.Title != null) ticket.Title = updateDto.Title;
         if (updateDto.Description != null) ticket.Description = updateDto.Description;
         if (updateDto.Priority.HasValue) ticket.Priority = updateDto.Priority.Value;
-        
-        if (role != Role.Employee.ToString())
+        if (updateDto.Status.HasValue) ticket.Status = updateDto.Status.Value;
+        if (updateDto.Category != null) ticket.Category = updateDto.Category;
+        if (updateDto.AssignedToIdSpecified)
         {
-            if (updateDto.Status.HasValue) ticket.Status = updateDto.Status.Value;
-            if (updateDto.Category != null) ticket.Category = updateDto.Category;
-            if (updateDto.AssignedToId.HasValue) ticket.AssignedToId = updateDto.AssignedToId.Value;
+            ticket.AssignedToId = updateDto.AssignedToId;
+            ticket.AssignedTo = updateDto.AssignedToId.HasValue
+                ? await _context.Users.FindAsync(updateDto.AssignedToId.Value)
+                : null;
         }
 
         ticket.UpdatedAt = DateTime.UtcNow;
@@ -119,25 +144,15 @@ public class TicketService : ITicketService
         _context.Tickets.Remove(ticket);
         await _context.SaveChangesAsync();
 
-        // If the table is now empty, reset the autoincrement counter for SQLite
-        if (!await _context.Tickets.AnyAsync())
-        {
-            await _context.Database.ExecuteSqlRawAsync("DELETE FROM sqlite_sequence WHERE name='Tickets'");
-        }
     }
 
     public async Task<DashboardStatsDto> GetDashboardStatsAsync(int userId, string role)
     {
         var query = _context.Tickets.AsQueryable();
 
-        if (role == Role.Employee.ToString())
-        {
-            query = query.Where(t => t.CreatedById == userId);
-        }
-        else if (role == Role.SupportAgent.ToString())
-        {
-            query = query.Where(t => t.AssignedToId == userId);
-        }
+        var (_, permissions) = await GetAccessAsync(userId);
+        if (!permissions[TicketPermissions.ViewAll])
+            query = query.Where(t => t.CreatedById == userId || t.AssignedToId == userId);
 
         var tickets = await query.ToListAsync();
         var totalUsers = await _context.Users.CountAsync();
@@ -158,6 +173,10 @@ public class TicketService : ITicketService
         var ticket = await _context.Tickets.FindAsync(ticketId);
         if (ticket == null)
             throw new KeyNotFoundException("Ticket not found");
+
+        var (user, permissions) = await GetAccessAsync(userId);
+        if (!TicketPermissions.CanView(ticket, user, permissions))
+            throw new UnauthorizedAccessException("Not authorized to comment on this ticket");
 
         var comment = new Comment
         {
@@ -193,7 +212,8 @@ public class TicketService : ITicketService
         if (ticket == null)
             throw new KeyNotFoundException("Ticket not found");
 
-        if (role == Role.Employee.ToString() && ticket.CreatedById != userId)
+        var (user, permissions) = await GetAccessAsync(userId);
+        if (!TicketPermissions.CanView(ticket, user, permissions))
             throw new UnauthorizedAccessException("Not authorized to view these comments");
 
         var comments = await _context.Comments

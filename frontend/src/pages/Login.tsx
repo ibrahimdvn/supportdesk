@@ -3,6 +3,7 @@ import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { Ticket, LogIn, Shield, ArrowLeft } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
+import type { User } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import LanguageSelector from '../components/common/LanguageSelector';
 import api from '../lib/axios';
@@ -11,7 +12,7 @@ import axios from 'axios';
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const state = location.state as { adminMode?: boolean } | null;
+  const state = location.state as { adminMode?: boolean; adminRequired?: boolean } | null;
   const { t } = useLanguageStore();
 
   const [email, setEmail] = useState('');
@@ -25,7 +26,11 @@ export default function Login() {
     setIsLoading(true);
 
     try {
-      const response = await api.post('/auth/login', { email, password });
+      const response = await api.post<{ user: User; token: string }>('/auth/login', { email, password });
+      if (isAdminMode && response.data.user.role !== 'Admin') {
+        toast.error(t.login.adminRequired);
+        return;
+      }
       login(response.data.user, response.data.token);
       toast.success(t.common.success);
       if (isAdminMode) {
@@ -56,7 +61,7 @@ export default function Login() {
       <div className="absolute top-4 left-4 z-20">
         <button
           onClick={() => navigate('/')}
-          className="flex items-center gap-2 px-3 py-1.5 bg-neutral-900/60 border border-border hover:bg-neutral-800 text-muted-foreground hover:text-foreground rounded-lg text-sm font-medium transition-all group backdrop-blur-sm"
+          className="flex items-center gap-2 px-3 py-1.5 bg-card border border-border hover:bg-muted text-muted-foreground hover:text-foreground rounded-md text-sm font-medium transition-colors group"
         >
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           {t.common.language === 'Language' ? 'Back' : 'Geri'}
@@ -74,7 +79,7 @@ export default function Login() {
             {isAdminMode ? <Shield className="w-8 h-8" /> : <Ticket className="w-8 h-8" />}
           </div>
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold text-foreground">
+        <h2 className="mt-6 text-center text-3xl font-semibold tracking-tight text-foreground">
           {isAdminMode ? t.login.adminTitle : t.login.employeeTitle}
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">
@@ -91,6 +96,11 @@ export default function Login() {
             </>
           )}
         </p>
+        {isAdminMode && state?.adminRequired && (
+          <p role="status" className="mt-4 text-center text-sm text-muted-foreground">
+            {t.login.adminRequired}
+          </p>
+        )}
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">

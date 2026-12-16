@@ -63,7 +63,10 @@ export default function AdminPanel() {
   // User Permissions configuration states
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [selectedUserRole, setSelectedUserRole] = useState<string>('Employee');
-  const [userOverrides, setUserOverrides] = useState<Record<string, boolean>>({});
+  const [userOverrides, setUserOverrides] = useState<Record<string, boolean> | null>(null);
+  const [savedOverrides, setSavedOverrides] = useState<Record<string, boolean> | null>(null);
+  const [permissionsLoadError, setPermissionsLoadError] = useState(false);
+  const [permissionsRetry, setPermissionsRetry] = useState(0);
   const [savingPermissions, setSavingPermissions] = useState(false);
 
   const permissionItems = [
@@ -71,66 +74,44 @@ export default function AdminPanel() {
       key: 'create_ticket',
       labelTr: 'Bilet Oluşturma',
       labelEn: 'Create Tickets',
-      defaultValue: { 'Admin': true, 'SupportAgent': true, 'Employee': true } as Record<string, boolean>
+      defaultValue: { 'Admin': true, 'Employee': true } as Record<string, boolean>
     },
     {
       key: 'view_all_tickets',
       labelTr: 'Tüm Biletleri Görme',
       labelEn: 'View All Tickets',
-      defaultValue: { 'Admin': true, 'SupportAgent': true, 'Employee': false } as Record<string, boolean>
+      defaultValue: { 'Admin': true, 'Employee': false } as Record<string, boolean>
     },
     {
       key: 'change_status',
       labelTr: 'Bilet Durumunu Güncelleme',
       labelEn: 'Change Ticket Status',
-      defaultValue: { 'Admin': true, 'SupportAgent': true, 'Employee': false } as Record<string, boolean>
+      defaultValue: { 'Admin': true, 'Employee': false } as Record<string, boolean>
     },
     {
       key: 'change_priority',
       labelTr: 'Bilet Önceliğini Güncelleme',
       labelEn: 'Change Ticket Priority',
-      defaultValue: { 'Admin': true, 'SupportAgent': true, 'Employee': false } as Record<string, boolean>
+      defaultValue: { 'Admin': true, 'Employee': false } as Record<string, boolean>
     },
     {
       key: 'assign_agent',
-      labelTr: 'Destek Temsilcisi Atama',
-      labelEn: 'Assign Support Agents',
-      defaultValue: { 'Admin': true, 'SupportAgent': true, 'Employee': false } as Record<string, boolean>
-    },
-    {
-      key: 'delete_ticket',
-      labelTr: 'Bilet Silme',
-      labelEn: 'Delete Tickets',
-      defaultValue: { 'Admin': true, 'SupportAgent': false, 'Employee': false } as Record<string, boolean>
-    },
-    {
-      key: 'delete_comment',
-      labelTr: 'Yorum Silme',
-      labelEn: 'Delete Comments',
-      defaultValue: { 'Admin': true, 'SupportAgent': false, 'Employee': false } as Record<string, boolean>
-    },
-    {
-      key: 'manage_settings',
-      labelTr: 'Sistem Ayarlarını Düzenleme',
-      labelEn: 'Manage System Credentials',
-      defaultValue: { 'Admin': true, 'SupportAgent': false, 'Employee': false } as Record<string, boolean>
+      labelTr: 'Talep Atama',
+      labelEn: 'Assign Tickets',
+      defaultValue: { 'Admin': true, 'Employee': false } as Record<string, boolean>
     }
   ];
 
+  const hasUnsavedPermissions = userOverrides !== null && savedOverrides !== null &&
+    [...new Set([...Object.keys(userOverrides), ...Object.keys(savedOverrides)])]
+      .some(key => userOverrides[key] !== savedOverrides[key]);
+
   const handleSaveUserPermissions = async () => {
-    if (!selectedUserId) return;
+    if (!selectedUserId || !userOverrides) return;
     setSavingPermissions(true);
     try {
-      const targetUser = users.find(u => u.id === selectedUserId);
-      if (targetUser) {
-        await api.put(`/users/${selectedUserId}`, {
-          name: targetUser.name,
-          email: targetUser.email,
-          role: selectedUserRole
-        });
-        setUsers(users.map(u => u.id === selectedUserId ? { ...u, role: selectedUserRole } : u));
-      }
-      localStorage.setItem(`supportdesk_overrides_${selectedUserId}`, JSON.stringify(userOverrides));
+      await api.put(`/users/${selectedUserId}/permissions`, userOverrides);
+      setSavedOverrides(userOverrides);
       toast.success(t.admin.permSaveSuccess);
     } catch {
       toast.error(t.common.error);
@@ -144,6 +125,7 @@ export default function AdminPanel() {
 
   // Custom Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'user' | 'ticket' | 'comment'; id: number; title?: string } | null>(null);
+  const [isDeletingTarget, setIsDeletingTarget] = useState(false);
   
   // Custom View Ticket Modal State
   const [selectedTicketForView, setSelectedTicketForView] = useState<Ticket | null>(null);
@@ -173,7 +155,6 @@ export default function AdminPanel() {
   const getRoleLabel = (role: string) => {
     switch (role) {
       case 'Admin': return t.admin.roleAdmin;
-      case 'SupportAgent': return t.admin.roleAgent;
       case 'Employee': return t.admin.roleEmployee;
       default: return role;
     }
@@ -215,6 +196,26 @@ export default function AdminPanel() {
       fetchTickets();
     }
   }, [isAdmin, activeTab]);
+
+  useEffect(() => {
+    if (!selectedUserId) return;
+    let active = true;
+    setPermissionsLoadError(false);
+    api.get<Record<string, boolean>>(`/users/${selectedUserId}/permissions`)
+      .then(response => {
+        if (active) {
+          setUserOverrides(response.data);
+          setSavedOverrides(response.data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPermissionsLoadError(true);
+          toast.error(t.common.error);
+        }
+      });
+    return () => { active = false; };
+  }, [selectedUserId, t.common.error, permissionsRetry]);
 
   useEffect(() => {
     const fetchComments = async () => {
@@ -271,8 +272,9 @@ export default function AdminPanel() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeletingTarget) return;
     const { type, id } = deleteTarget;
+    setIsDeletingTarget(true);
     try {
       if (type === 'ticket') {
         await api.delete(`/tickets/${id}`);
@@ -281,6 +283,11 @@ export default function AdminPanel() {
       } else if (type === 'user') {
         await api.delete(`/users/${id}`);
         setUsers(users.filter(u => u.id !== id));
+        if (selectedUserId === id) {
+          setSelectedUserId(null);
+          setUserOverrides(null);
+          setSavedOverrides(null);
+        }
         toast.success(t.common.success);
       } else if (type === 'comment') {
         if (!selectedTicketForView) return;
@@ -291,6 +298,7 @@ export default function AdminPanel() {
     } catch {
       toast.error(t.common.error);
     } finally {
+      setIsDeletingTarget(false);
       setDeleteTarget(null);
     }
   };
@@ -307,6 +315,7 @@ export default function AdminPanel() {
 
   const filteredTickets = tickets.filter(t => 
     t.title.toLowerCase().includes(ticketSearchTerm.toLowerCase()) || 
+    t.id.toString().includes(ticketSearchTerm.trim().replace(/^#/, '')) ||
     t.description.toLowerCase().includes(ticketSearchTerm.toLowerCase()) ||
     t.category.toLowerCase().includes(ticketSearchTerm.toLowerCase()) ||
     t.createdBy.name.toLowerCase().includes(ticketSearchTerm.toLowerCase())
@@ -315,7 +324,6 @@ export default function AdminPanel() {
   const stats = {
     total: users.length,
     admins: users.filter(u => u.role === 'Admin').length,
-    agents: users.filter(u => u.role === 'SupportAgent').length,
     employees: users.filter(u => u.role === 'Employee').length
   };
 
@@ -390,7 +398,6 @@ export default function AdminPanel() {
   const getRoleColor = (role: string) => {
     switch(role) {
       case 'Admin': return 'text-red-500 bg-red-500/10 border-red-500/20';
-      case 'SupportAgent': return 'text-purple-500 bg-purple-500/10 border-purple-500/20';
       case 'Employee': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
       default: return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
     }
@@ -398,38 +405,39 @@ export default function AdminPanel() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
-      {/* Premium Standalone Navbar */}
-      <header className="h-16 border-b border-border bg-card/30 backdrop-blur-md sticky top-0 z-50 shrink-0">
-        <div className="max-w-7xl mx-auto h-full px-6 flex items-center justify-between">
+      <header className="border-b border-border bg-card sticky top-0 z-50 shrink-0">
+        <div className="max-w-7xl mx-auto min-h-16 px-4 sm:px-6 py-3 flex flex-wrap gap-3 items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500">
-              <ShieldAlert className="w-5 h-5 animate-pulse" />
+            <div className="w-9 h-9 rounded-md bg-primary text-primary-foreground flex items-center justify-center">
+              <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
               <span className="font-bold tracking-tight text-lg text-foreground flex items-center gap-1.5">
-                SupportDesk <span className="text-xs bg-red-500/20 text-red-400 px-2 py-0.5 rounded-full border border-red-500/30">ADMIN PORTAL</span>
+                SupportDesk <span className="hidden sm:inline text-xs bg-muted text-muted-foreground px-2 py-1 rounded">{t.admin.roleAdmin}</span>
               </span>
             </div>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <LanguageSelector />
             <button 
               onClick={() => {
                 setAdminUsername(currentUser?.email || 'admin');
                 setIsSettingsOpen(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-neutral-900 border border-border hover:bg-neutral-800 text-foreground rounded-lg text-sm font-medium transition-colors"
+              aria-label={t.admin.settingsBtn}
+              className="flex items-center gap-2 px-3 py-2 bg-card border border-border hover:bg-muted text-foreground rounded-md text-sm font-medium transition-colors"
             >
               <Settings className="w-4 h-4" />
-              {t.admin.settingsBtn}
+              <span className="hidden sm:inline">{t.admin.settingsBtn}</span>
             </button>
             <button 
               onClick={handleAdminLogout}
-              className="flex items-center gap-2 px-4 py-2 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 rounded-lg text-sm font-medium transition-colors"
+              aria-label={t.common.logout}
+              className="flex items-center gap-2 px-3 py-2 hover:bg-muted border border-border text-foreground rounded-md text-sm font-medium transition-colors"
             >
               <LogOut className="w-4 h-4" />
-              {t.common.logout}
+              <span className="hidden sm:inline">{t.common.logout}</span>
             </button>
           </div>
         </div>
@@ -444,7 +452,7 @@ export default function AdminPanel() {
         </div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="glass-panel p-4 flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500">
               <UsersIcon className="w-6 h-6" />
@@ -464,15 +472,6 @@ export default function AdminPanel() {
             </div>
           </div>
           <div className="glass-panel p-4 flex items-center gap-4">
-            <div className="w-12 h-12 rounded-full bg-purple-500/10 flex items-center justify-center text-purple-500">
-              <Shield className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">{t.admin.roleAgent}</p>
-              <p className="text-2xl font-bold">{stats.agents}</p>
-            </div>
-          </div>
-          <div className="glass-panel p-4 flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-slate-500/10 flex items-center justify-center text-slate-500">
               <Mail className="w-6 h-6" />
             </div>
@@ -484,7 +483,7 @@ export default function AdminPanel() {
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex border-b border-border/60 mb-6">
+        <div className="flex overflow-x-auto border-b border-border mb-6">
           <button 
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-2 px-5 py-3 text-sm font-semibold border-b-2 transition-all ${
@@ -606,7 +605,6 @@ export default function AdminPanel() {
                                 className="bg-background border border-border rounded pl-2.5 pr-8 py-1 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 <option value="Employee">{t.admin.roleEmployee}</option>
-                                <option value="SupportAgent">{t.admin.roleAgent}</option>
                                 <option value="Admin">{t.admin.roleAdmin}</option>
                               </select>
                             ) : (
@@ -731,7 +729,7 @@ export default function AdminPanel() {
                             <select
                               value={ticket.priority}
                               onChange={(e) => handleUpdateTicket(ticket.id, 'priority', e.target.value)}
-                              className={`text-xs font-semibold pl-2.5 pr-8 py-1 rounded-lg bg-neutral-950 border border-border focus:outline-none focus:ring-1 focus:ring-primary ${
+                              className={`text-xs font-semibold pl-2.5 pr-8 py-1 rounded-lg bg-card border border-border focus:outline-none focus:ring-1 focus:ring-primary ${
                                 ticket.priority === 'Critical' ? 'text-red-400 border-red-500/30' :
                                 ticket.priority === 'High' ? 'text-orange-400 border-orange-500/30' :
                                 ticket.priority === 'Medium' ? 'text-yellow-400 border-yellow-500/30' :
@@ -748,11 +746,11 @@ export default function AdminPanel() {
                             <select
                               value={ticket.status}
                               onChange={(e) => handleUpdateTicket(ticket.id, 'status', e.target.value)}
-                              className={`text-xs font-semibold pl-2.5 pr-8 py-1 rounded-lg bg-neutral-950 border border-border focus:outline-none focus:ring-1 focus:ring-primary ${
+                              className={`text-xs font-semibold pl-2.5 pr-8 py-1 rounded-lg bg-card border border-border focus:outline-none focus:ring-1 focus:ring-primary ${
                                 ticket.status === 'Open' ? 'text-blue-400 border-blue-500/30' :
                                 ticket.status === 'InProgress' ? 'text-yellow-400 border-yellow-500/30' :
                                 ticket.status === 'Resolved' ? 'text-green-400 border-green-500/30' :
-                                'text-neutral-400 border-neutral-500/30'
+                                'text-muted-foreground border-neutral-500/30'
                               }`}
                             >
                               <option value="Open">{t.tickets.statusOpen}</option>
@@ -765,7 +763,7 @@ export default function AdminPanel() {
                             <select
                               value={ticket.assignedTo?.id || ''}
                               onChange={(e) => handleUpdateTicket(ticket.id, 'assignedToId', e.target.value ? parseInt(e.target.value) : null)}
-                              className="text-xs pl-2.5 pr-8 py-1 rounded-lg bg-neutral-950 border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary max-w-[150px]"
+                              className="text-xs pl-2.5 pr-8 py-1 rounded-lg bg-card border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary max-w-[150px]"
                             >
                               <option value="">{t.common.unassigned}</option>
                               {users.map(u => (
@@ -800,7 +798,7 @@ export default function AdminPanel() {
             <div className="glass-panel p-6">
               <div className="flex items-start gap-4 mb-6">
                 <div className="w-12 h-12 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
-                  <Shield className="w-6 h-6 animate-pulse" />
+                  <Shield className="w-6 h-6" />
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-foreground">{t.admin.permissionsTitle}</h3>
@@ -810,7 +808,6 @@ export default function AdminPanel() {
 
               {/* Two-Column split layout */}
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                {/* Column 1: Default Role Permissions Panel (Static summary) */}
                 <div className="space-y-4">
                   <h4 className="text-sm font-bold text-foreground/80 tracking-wide uppercase flex items-center gap-2">
                     <Shield className="w-4 h-4 text-primary" />
@@ -840,50 +837,42 @@ export default function AdminPanel() {
                     </div>
                   </div>
 
-                  {/* Support Agent Role Permissions Card */}
-                  <div className="glass-panel p-4 border-purple-500/20 bg-purple-500/[0.01]">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-bold text-purple-400 flex items-center gap-1">
-                        <Shield className="w-3.5 h-3.5" />
-                        {t.admin.roleAgent}
-                      </span>
-                      <span className="text-[10px] bg-purple-500/10 text-purple-500 px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
-                        {t.admin.permStaffAccess}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-muted-foreground space-y-1.5">
-                      <div className="flex justify-between"><span>{t.admin.permLabelCreate}</span><span className="text-green-500 font-semibold">{t.admin.permAllowed}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelViewAll}</span><span className="text-green-500 font-semibold">{t.admin.permAllowed}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelStatus}</span><span className="text-green-500 font-semibold">{t.admin.permAllowed}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelPriority}</span><span className="text-green-500 font-semibold">{t.admin.permAllowed}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelAssign}</span><span className="text-green-500 font-semibold">{t.admin.permAllowed}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelDeleteTicket}</span><span className="text-red-500 font-semibold">{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelDeleteComment}</span><span className="text-red-500 font-semibold">{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between"><span>{t.admin.permLabelSettings}</span><span className="text-red-500 font-semibold">{t.admin.permDenied}</span></div>
-                    </div>
-                  </div>
-
-                  {/* Employee Role Permissions Card */}
                   <div className="glass-panel p-4 border-blue-500/20 bg-blue-500/[0.01]">
                     <div className="flex items-center justify-between mb-3">
                       <span className="text-xs font-bold text-blue-400 flex items-center gap-1">
                         <UsersIcon className="w-3.5 h-3.5" />
-                        {t.admin.roleEmployee}
+                        {selectedUserId && userOverrides
+                          ? users.find(u => u.id === selectedUserId)?.name
+                          : t.admin.roleEmployee}
                       </span>
                       <span className="text-[10px] bg-blue-500/10 text-blue-500 px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
-                        {t.admin.permClientAccess}
+                        {selectedUserId && userOverrides ? t.admin.permSelectedUser : t.admin.permClientAccess}
                       </span>
                     </div>
-                    <div className="text-[11px] text-muted-foreground space-y-1.5">
-                      <div className="flex justify-between"><span>{t.admin.permLabelCreate}</span><span className="text-green-500 font-semibold">{t.admin.permAllowed}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelViewAll}</span><span>{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelStatus}</span><span>{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelPriority}</span><span>{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelAssign}</span><span>{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelDeleteTicket}</span><span>{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelDeleteComment}</span><span>{t.admin.permDenied}</span></div>
-                      <div className="flex justify-between text-red-400/90 font-medium"><span>{t.admin.permLabelSettings}</span><span>{t.admin.permDenied}</span></div>
-                    </div>
+                    {selectedUserId && !userOverrides ? (
+                      <p className="text-xs text-muted-foreground" role="status">
+                        {permissionsLoadError ? t.common.permissionsLoadError : t.common.loading}
+                      </p>
+                    ) : (
+                      <>
+                        {hasUnsavedPermissions && (
+                          <p role="status" className="mb-3 text-xs text-yellow-400">{t.admin.permUnsaved}</p>
+                        )}
+                        <div className="text-[11px] text-muted-foreground space-y-1.5">
+                          {permissionItems.map(item => {
+                            const allowed = userOverrides?.[item.key] ?? item.defaultValue.Employee;
+                            return (
+                              <div key={item.key} className="flex justify-between gap-2">
+                                <span>{t.common.language === 'Language' ? item.labelEn : item.labelTr}</span>
+                                <span className={allowed ? 'text-green-500 font-semibold' : 'text-red-400 font-semibold'}>
+                                  {allowed ? t.admin.permAllowed : t.admin.permDenied}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -903,39 +892,31 @@ export default function AdminPanel() {
                       <div className="relative">
                         <select
                           value={selectedUserId || ''}
+                          disabled={savingPermissions}
                           onChange={(e) => {
                             const val = e.target.value ? parseInt(e.target.value) : null;
                             setSelectedUserId(val);
+                            setUserOverrides(null);
+                            setSavedOverrides(null);
+                            setPermissionsLoadError(false);
                             if (val) {
                               const selectedUser = users.find(u => u.id === val);
                               setSelectedUserRole(selectedUser?.role || 'Employee');
-                              const saved = localStorage.getItem(`supportdesk_overrides_${val}`);
-                              if (saved) {
-                                try {
-                                  setUserOverrides(JSON.parse(saved));
-                                } catch {
-                                  setUserOverrides({});
-                                }
-                              } else {
-                                setUserOverrides({});
-                              }
-                            } else {
-                              setUserOverrides({});
                             }
                           }}
-                          className="w-full bg-neutral-950 border border-border/80 focus:border-primary/80 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary transition-all text-foreground"
+                          className="w-full bg-card border border-border focus:border-primary/80 rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary transition-colors text-foreground"
                         >
                           <option value="">-- {t.admin.permSelectUser} --</option>
-                          {users.map(u => (
+                          {users.filter(u => u.role !== 'Admin').map(u => (
                             <option key={u.id} value={u.id}>
-                              {u.name} ({u.email}) - [{u.role === 'Admin' ? t.admin.roleAdmin : u.role === 'SupportAgent' ? t.admin.roleAgent : t.admin.roleEmployee}]
+                              {u.name} ({u.email}) - [{u.role === 'Admin' ? t.admin.roleAdmin : t.admin.roleEmployee}]
                             </option>
                           ))}
                         </select>
                       </div>
                     </div>
 
-                    {selectedUserId ? (
+                    {selectedUserId && userOverrides ? (
                       <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
                         {/* Active Role Selector */}
                         <div className="p-4 rounded-xl bg-primary/5 border border-primary/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -946,15 +927,7 @@ export default function AdminPanel() {
                             </span>
                           </div>
                           <div className="flex items-center gap-3">
-                            <select
-                              value={selectedUserRole}
-                              onChange={(e) => setSelectedUserRole(e.target.value)}
-                              className="bg-neutral-900 border border-border/60 hover:border-primary/40 rounded-lg px-3 py-1.5 text-sm focus:outline-none text-foreground font-semibold"
-                            >
-                              <option value="Employee">{t.admin.roleEmployee}</option>
-                              <option value="SupportAgent">{t.admin.roleAgent}</option>
-                              <option value="Admin">{t.admin.roleAdmin}</option>
-                            </select>
+                            <span className="text-sm font-semibold">{getRoleLabel(selectedUserRole)}</span>
                           </div>
                         </div>
 
@@ -976,7 +949,7 @@ export default function AdminPanel() {
                                   key={item.key} 
                                   className={`flex items-center justify-between p-3.5 rounded-xl border transition-all ${
                                     isOverridden 
-                                      ? 'bg-primary/[0.04] border-primary/40 shadow-[0_0_15px_rgba(var(--primary-rgb),0.05)]' 
+                                      ? 'bg-primary/[0.04] border-primary/40'
                                       : 'bg-card border-border/40 hover:border-border/80'
                                   }`}
                                 >
@@ -1015,6 +988,8 @@ export default function AdminPanel() {
                                       <input 
                                         type="checkbox" 
                                         className="sr-only peer"
+                                        aria-label={t.common.language === 'Language' ? item.labelEn : item.labelTr}
+                                        disabled={savingPermissions}
                                         checked={isCurrentlyAllowed}
                                         onChange={(e) => {
                                           setUserOverrides({
@@ -1023,12 +998,13 @@ export default function AdminPanel() {
                                           });
                                         }}
                                       />
-                                      <div className="w-9 h-5 bg-neutral-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary"></div>
+                                      <div className="w-9 h-5 bg-slate-400 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary"></div>
                                     </label>
 
                                     {/* Clear Override Button if present */}
                                     {isOverridden && (
                                       <button
+                                        disabled={savingPermissions}
                                         onClick={() => {
                                           const copy = { ...userOverrides };
                                           delete copy[item.key];
@@ -1052,7 +1028,7 @@ export default function AdminPanel() {
                           <button
                             onClick={handleSaveUserPermissions}
                             disabled={savingPermissions}
-                            className="flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 rounded-xl text-sm font-bold shadow-lg shadow-primary/20 hover:shadow-primary/30 transition-all shrink-0 w-full sm:w-auto justify-center"
+                            className="flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 rounded-lg text-sm font-semibold transition-colors shrink-0 w-full sm:w-auto justify-center"
                           >
                             {savingPermissions ? (
                               <>
@@ -1068,6 +1044,15 @@ export default function AdminPanel() {
                           </button>
                         </div>
                       </div>
+                    ) : selectedUserId && permissionsLoadError ? (
+                      <div role="alert" className="text-sm text-muted-foreground">
+                        <p>{t.common.permissionsLoadError}</p>
+                        <button onClick={() => setPermissionsRetry(value => value + 1)} className="mt-3 text-primary hover:underline">
+                          {t.common.retry}
+                        </button>
+                      </div>
+                    ) : selectedUserId ? (
+                      <p role="status" className="text-sm text-muted-foreground">{t.common.loading}</p>
                     ) : (
                       <div className="h-64 flex flex-col items-center justify-center border border-dashed border-border/60 rounded-2xl text-center p-6 text-muted-foreground">
                         <Shield className="w-10 h-10 mb-3 text-muted-foreground/40" />
@@ -1092,7 +1077,7 @@ export default function AdminPanel() {
                 setNewPassword('');
                 setConfirmPassword('');
               }}
-              className="absolute top-4 right-4 p-1.5 hover:bg-white/10 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute top-4 right-4 p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1118,7 +1103,7 @@ export default function AdminPanel() {
                   placeholder={t.admin.usernamePlaceholder}
                   value={adminUsername}
                   onChange={(e) => setAdminUsername(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-950 border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                 />
               </div>
 
@@ -1131,7 +1116,7 @@ export default function AdminPanel() {
                   placeholder={t.admin.newPassPlaceholder}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-950 border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                 />
               </div>
 
@@ -1144,7 +1129,7 @@ export default function AdminPanel() {
                   placeholder={t.admin.confirmPassPlaceholder}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-950 border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                 />
               </div>
 
@@ -1156,7 +1141,7 @@ export default function AdminPanel() {
                     setNewPassword('');
                     setConfirmPassword('');
                   }}
-                  className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 border border-border text-foreground rounded-lg text-sm font-medium transition-colors"
+                  className="px-4 py-2 bg-card hover:bg-muted border border-border text-foreground rounded-lg text-sm font-medium transition-colors"
                 >
                   {t.common.cancel}
                 </button>
@@ -1186,13 +1171,14 @@ export default function AdminPanel() {
           <div className="glass-panel w-full max-w-md p-6 relative animate-in fade-in-50 zoom-in-95 duration-200">
             <button 
               onClick={() => setDeleteTarget(null)}
-              className="absolute top-4 right-4 p-1.5 hover:bg-white/10 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+              disabled={isDeletingTarget}
+              className="absolute top-4 right-4 p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
             <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 mb-4 mx-auto">
-              <Trash2 className="w-6 h-6 animate-pulse" />
+              <Trash2 className="w-6 h-6" />
             </div>
 
             <h3 className="font-bold text-lg text-foreground text-center mb-2">
@@ -1200,25 +1186,29 @@ export default function AdminPanel() {
             </h3>
             
             <p className="text-sm text-muted-foreground text-center mb-6">
-              {t.detail.deleteCommentConfirm}{' '}
-              <strong className="text-foreground">"{deleteTarget.title}"</strong>? 
-              {t.common.permanentAction}
+              {deleteTarget.type === 'user' ? t.admin.deleteUserConfirm : deleteTarget.type === 'ticket' ? t.detail.deleteTicketConfirm : t.detail.deleteCommentConfirm}{' '}
+              <strong className="text-foreground">"{deleteTarget.title}"</strong>?
+            </p>
+            <p className="text-sm text-red-400 text-center mb-6">
+              {deleteTarget.type === 'user' ? t.admin.deleteUserConsequences : t.common.permanentAction}
             </p>
 
             <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="flex-1 px-4 py-2 bg-neutral-900 hover:bg-neutral-800 border border-border text-foreground rounded-lg text-sm font-medium transition-colors"
+                disabled={isDeletingTarget}
+                className="flex-1 px-4 py-2 bg-card hover:bg-muted border border-border text-foreground rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="flex-1 px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm font-medium transition-colors"
+                disabled={isDeletingTarget}
+                className="flex-1 px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
               >
-                {t.common.confirmDelete}
+                {isDeletingTarget ? t.common.loading : t.common.confirmDelete}
               </button>
             </div>
           </div>
@@ -1231,7 +1221,7 @@ export default function AdminPanel() {
           <div className="glass-panel w-full max-w-2xl p-6 relative animate-in fade-in-50 zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
             <button 
               onClick={() => setSelectedTicketForView(null)}
-              className="absolute top-4 right-4 p-1.5 hover:bg-white/10 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute top-4 right-4 p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1249,7 +1239,7 @@ export default function AdminPanel() {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-xl bg-muted/30 border border-border/50 mb-6 text-xs">
               <div>
                 <span className="text-muted-foreground block mb-1">{t.common.category}</span>
-                <span className="bg-neutral-900 border border-border px-2 py-0.5 rounded text-foreground font-medium">
+                <span className="bg-muted border border-border px-2 py-0.5 rounded text-foreground font-medium">
                   {selectedTicketForView.category}
                 </span>
               </div>
@@ -1270,7 +1260,7 @@ export default function AdminPanel() {
                   selectedTicketForView.status === 'Open' ? 'text-blue-400 bg-blue-500/10 border-blue-500/30' :
                   selectedTicketForView.status === 'InProgress' ? 'text-yellow-400 bg-yellow-500/10 border-yellow-500/30' :
                   selectedTicketForView.status === 'Resolved' ? 'text-green-400 bg-green-500/10 border-green-500/30' :
-                  'text-neutral-400 bg-neutral-500/10 border-neutral-500/30'
+                  'text-muted-foreground bg-neutral-500/10 border-neutral-500/30'
                 }`}>
                   {getStatusLabel(selectedTicketForView.status)}
                 </span>
@@ -1285,7 +1275,7 @@ export default function AdminPanel() {
 
             <div className="space-y-2 mb-6">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.tickets.descLabel}</h4>
-              <div className="bg-neutral-950/50 border border-border/80 rounded-xl p-4 text-sm text-foreground leading-relaxed whitespace-pre-wrap max-h-[300px] overflow-y-auto">
+              <div className="bg-background border border-border rounded-lg p-4 text-sm text-foreground leading-relaxed whitespace-pre-wrap max-h-[300px] overflow-y-auto">
                 {selectedTicketForView.description}
               </div>
             </div>
@@ -1299,7 +1289,7 @@ export default function AdminPanel() {
                 </h4>
               </div>
 
-              <div className="bg-neutral-950/40 border border-border/60 rounded-xl p-4 max-h-[320px] overflow-y-auto space-y-4">
+              <div className="bg-background border border-border rounded-lg p-4 max-h-[320px] overflow-y-auto space-y-4">
                 {isCommentsLoading ? (
                   <div className="flex justify-center items-center py-6">
                     <div className="w-5 h-5 border-2 border-primary/20 border-t-primary rounded-full animate-spin"></div>
@@ -1309,7 +1299,7 @@ export default function AdminPanel() {
                 ) : (
                   <div className="space-y-3.5">
                     {comments.map((comment) => (
-                      <div key={comment.id} className="flex items-start justify-between gap-3 p-3 rounded-lg bg-neutral-900/60 border border-border/30 hover:border-border/60 transition-all group/comment">
+                      <div key={comment.id} className="flex items-start justify-between gap-3 p-3 rounded-lg bg-card border border-border transition-colors group/comment">
                         <div className="flex items-start gap-2.5">
                           <div className="w-7 h-7 rounded-full bg-primary/15 flex items-center justify-center text-primary text-xs font-bold shrink-0 mt-0.5">
                             {comment.user.name.charAt(0).toUpperCase()}
@@ -1319,7 +1309,6 @@ export default function AdminPanel() {
                               <span className="text-xs font-semibold text-foreground">{comment.user.name}</span>
                               <span className={`text-[10px] px-1.5 py-0.5 rounded border font-medium uppercase tracking-wider scale-95 ${
                                 comment.user.role === 'Admin' ? 'text-red-400 bg-red-500/10 border-red-500/20' :
-                                comment.user.role === 'SupportAgent' ? 'text-purple-400 bg-purple-500/10 border-purple-500/20' :
                                 'text-blue-400 bg-blue-500/10 border-blue-500/20'
                               }`}>
                                 {getRoleLabel(comment.user.role)}

@@ -12,9 +12,12 @@ import CreateTicket from './pages/CreateTicket';
 import Users from './pages/Users';
 import AdminPanel from './pages/AdminPanel';
 
-function PrivateRoute({ children }: { children: React.ReactNode }) {
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+function PrivateRoute({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
+  const { isAuthenticated, user } = useAuthStore();
+  if (!isAuthenticated || (adminOnly && user?.role !== 'Admin')) {
+    return <Navigate to="/login" state={{ adminMode: adminOnly, adminRequired: adminOnly && isAuthenticated }} replace />;
+  }
+  return <>{children}</>;
 }
 
 function App() {
@@ -23,7 +26,7 @@ function App() {
       <Toaster position="top-right" toastOptions={{
         style: {
           background: '#171717',
-          color: '#fff',
+          color: '#ffffff',
           border: '1px solid #262626'
         }
       }} />
@@ -48,7 +51,7 @@ function App() {
 
         {/* Protected Admin Portal */}
         <Route path="/admin" element={
-          <PrivateRoute>
+          <PrivateRoute adminOnly>
             <AdminPanel />
           </PrivateRoute>
         } />

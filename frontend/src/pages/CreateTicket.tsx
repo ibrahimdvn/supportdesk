@@ -4,10 +4,12 @@ import { toast } from 'react-hot-toast';
 import { Save, X } from 'lucide-react';
 import { useLanguageStore } from '../store/useLanguageStore';
 import api from '../lib/axios';
+import { useTicketPermissions } from '../lib/permissions';
 
 export default function CreateTicket() {
   const navigate = useNavigate();
   const { t } = useLanguageStore();
+  const permissions = useTicketPermissions();
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
@@ -34,9 +36,9 @@ export default function CreateTicket() {
     setIsLoading(true);
 
     try {
-      await api.post('/tickets', formData);
-      toast.success(t.common.success);
-      navigate('/tickets');
+      const response = await api.post<{ id: number }>('/tickets', formData);
+      toast.success(`${t.common.success}: #${response.data.id}`);
+      navigate(`/tickets/${response.data.id}`);
     } catch (error) {
       toast.error(t.common.error);
       console.error(error);
@@ -44,6 +46,10 @@ export default function CreateTicket() {
       setIsLoading(false);
     }
   };
+
+  if (!permissions.create_ticket) {
+    return <p role="alert" className="text-sm text-muted-foreground">{t.common.accessDenied}</p>;
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">

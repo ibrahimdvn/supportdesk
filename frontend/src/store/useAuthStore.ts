@@ -4,7 +4,7 @@ export interface User {
   id: number;
   name: string;
   email: string;
-  role: 'Admin' | 'SupportAgent' | 'Employee';
+  role: 'Admin' | 'Employee';
 }
 
 interface AuthState {

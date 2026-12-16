@@ -2,9 +2,8 @@ namespace SupportTicketSystem.API.Models;
 
 public enum Role
 {
-    Employee,
-    SupportAgent,
-    Admin
+    Employee = 0,
+    Admin = 2
 }
 
 public enum TicketPriority

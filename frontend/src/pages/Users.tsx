@@ -40,7 +40,6 @@ export default function Users() {
   const getRoleLabel = (role: string) => {
     switch (role) {
       case 'Admin': return t.admin.roleAdmin;
-      case 'SupportAgent': return t.admin.roleAgent;
       case 'Employee': return t.admin.roleEmployee;
       default: return role;
     }
@@ -49,7 +48,6 @@ export default function Users() {
   const getRoleColor = (role: string) => {
     switch(role) {
       case 'Admin': return 'text-red-500 bg-red-500/10 border-red-500/20';
-      case 'SupportAgent': return 'text-purple-500 bg-purple-500/10 border-purple-500/20';
       case 'Employee': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
       default: return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
     }

@@ -25,7 +25,20 @@ public class UpdateTicketDto
     public TicketPriority? Priority { get; set; }
     public TicketStatus? Status { get; set; }
     public string? Category { get; set; }
-    public int? AssignedToId { get; set; }
+    private int? _assignedToId;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AssignedToIdSpecified { get; private set; }
+
+    public int? AssignedToId
+    {
+        get => _assignedToId;
+        set
+        {
+            _assignedToId = value;
+            AssignedToIdSpecified = true;
+        }
+    }
 }
 
 public class TicketResponseDto
