@@ -90,6 +90,10 @@ dotnet run
 ```
 The API applies SQLite migrations on startup. The database path is configured in `backend/appsettings.json`.
 
+`backend/appsettings.json` contains example settings only. Keep real secrets in environment variables or .NET user secrets, not in Git. For example, set `JwtSettings__Secret` to a unique, securely generated secret before deployment. The example JWT key is public and must not be used in production.
+
+The SQLite database and its journal files are excluded from Git and Docker build contexts. Accounts, tickets, and per-user permission changes remain local and are not included in the repository. A fresh database is created and migrated when the API starts.
+
 ### 2. Frontend Bootup
 ```bash
 cd frontend
@@ -107,6 +111,8 @@ After building the backend, run `node --test backend/tests/ticket-permissions.te
 
 - **Admin Username:** `admin`
 - **Default Password:** `123456`
+
+These credentials are publicly known development defaults. Change the administrator password immediately and do not expose an installation using the default credentials.
 
 ---
 

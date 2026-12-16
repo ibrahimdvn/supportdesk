@@ -8,6 +8,10 @@ backend/bin/
 backend/obj/
 backend/appsettings.Development.json
 backend/.vs/
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/*.db-journal
 
 # VS Code / OS
 .vscode/
